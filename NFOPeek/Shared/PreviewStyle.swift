@@ -45,22 +45,84 @@ enum PreviewStyle {
                 cursor: zoom-out; }
     #lightbox.show { display: block; }
     #lightbox img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #lightbox .nav { position: absolute; top: 0; bottom: 0; width: 20%; display: flex; align-items: center;
+                     justify-content: center; font-size: 64px; color: #fff; opacity: 0; cursor: pointer;
+                     transition: opacity .2s; user-select: none; }
+    #lightbox .nav:hover { opacity: .8; }
+    #lightbox .prev { left: 0; }
+    #lightbox .next { right: 0; }
+    #lightbox.single .nav { display: none; }
     """
 
     static let js = """
+    // Lightbox: click a grid image to enlarge it. Quick Look keeps keyboard focus
+    // in Finder, so navigation is mouse-driven: click the left/right edge or
+    // scroll/swipe to step through the images of the same section; clicking the
+    // middle closes it. Arrow keys/Escape still work in hosts that give focus.
+    let lbImages = [], lbIndex = 0;
+    let wheelAcc = 0, wheelLast = 0, wheelLock = false, wheelTimer;
+
+    function lightbox() {
+      let lb = document.getElementById('lightbox');
+      if (!lb) {
+        lb = document.createElement('div');
+        lb.id = 'lightbox';
+        lb.innerHTML = '<img><div class="nav prev">‹</div><div class="nav next">›</div>';
+        document.body.appendChild(lb);
+        lb.addEventListener('click', e => {
+          if (e.target.classList.contains('prev')) showImage(lbIndex - 1);
+          else if (e.target.classList.contains('next')) showImage(lbIndex + 1);
+          else lb.classList.remove('show');
+        });
+        // One step per gesture: after switching, ignore the rest of the scroll
+        // (trackpad momentum decays steadily) until events pause for 120ms or
+        // the delta jumps back up, which means a new swipe started.
+        lb.addEventListener('wheel', e => {
+          e.preventDefault();
+          const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          clearTimeout(wheelTimer);
+          wheelTimer = setTimeout(() => { wheelLock = false; wheelAcc = 0; }, 120);
+          if (wheelLock && Math.abs(d) > Math.abs(wheelLast) * 2 && Math.abs(d) > 4) {
+            wheelLock = false;
+            wheelAcc = 0;
+          }
+          wheelLast = d;
+          if (wheelLock || lbImages.length < 2) return;
+          wheelAcc += d;
+          if (Math.abs(wheelAcc) > 12) {
+            showImage(lbIndex + Math.sign(wheelAcc));
+            wheelLock = true;
+            wheelAcc = 0;
+          }
+        }, { passive: false });
+      }
+      return lb;
+    }
+
+    function showImage(i) {
+      lbIndex = (i + lbImages.length) % lbImages.length;
+      const img = lbImages[lbIndex];
+      lightbox().querySelector('img').src = img.dataset.full || img.src;
+    }
+
     document.addEventListener('click', e => {
       if (e.target.tagName === 'IMG' && e.target.closest('.grid, .card')) {
-        let lb = document.getElementById('lightbox');
-        if (!lb) {
-          lb = document.createElement('div');
-          lb.id = 'lightbox';
-          lb.innerHTML = '<img>';
-          document.body.appendChild(lb);
-          lb.addEventListener('click', () => lb.classList.remove('show'));
-        }
-        lb.querySelector('img').src = e.target.dataset.full || e.target.src;
-        lb.classList.add('show');
+        lbImages = Array.from(e.target.closest('section').querySelectorAll('.grid img'));
+        showImage(lbImages.indexOf(e.target));
+        lightbox().classList.toggle('single', lbImages.length < 2);
+        lightbox().classList.add('show');
       }
+    });
+
+    document.addEventListener('keydown', e => {
+      const lb = document.getElementById('lightbox');
+      if (!lb || !lb.classList.contains('show')) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') showImage(lbIndex + 1);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') showImage(lbIndex - 1);
+      else if (e.key === 'Escape') lb.classList.remove('show');
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
     });
 
     // Masonry: images pack tightly like a photo wall, using shortest-column-first
