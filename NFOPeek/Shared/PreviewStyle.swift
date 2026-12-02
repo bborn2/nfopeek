@@ -60,7 +60,7 @@ enum PreviewStyle {
     // scroll/swipe to step through the images of the same section; clicking the
     // middle closes it. Arrow keys/Escape still work in hosts that give focus.
     let lbImages = [], lbIndex = 0;
-    let wheelAcc = 0, wheelLast = 0, wheelLock = false, wheelTimer;
+    let wheelAcc = 0, wheelLock = false, wheelTimer;
 
     function lightbox() {
       let lb = document.getElementById('lightbox');
@@ -75,18 +75,12 @@ enum PreviewStyle {
           else lb.classList.remove('show');
         });
         // One step per gesture: after switching, ignore the rest of the scroll
-        // (trackpad momentum decays steadily) until events pause for 120ms or
-        // the delta jumps back up, which means a new swipe started.
+        // (including trackpad momentum) until events pause for 150ms.
         lb.addEventListener('wheel', e => {
           e.preventDefault();
           const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
           clearTimeout(wheelTimer);
-          wheelTimer = setTimeout(() => { wheelLock = false; wheelAcc = 0; }, 120);
-          if (wheelLock && Math.abs(d) > Math.abs(wheelLast) * 2 && Math.abs(d) > 4) {
-            wheelLock = false;
-            wheelAcc = 0;
-          }
-          wheelLast = d;
+          wheelTimer = setTimeout(() => { wheelLock = false; wheelAcc = 0; }, 150);
           if (wheelLock || lbImages.length < 2) return;
           wheelAcc += d;
           if (Math.abs(wheelAcc) > 12) {
